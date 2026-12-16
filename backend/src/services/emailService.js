@@ -5,22 +5,144 @@ const crypto = require('crypto');
 const { ApiError } = require('../middleware/errorHandler');
 const integrationSecretRepository = require('../repositories/integrationTemp');
 
-const SCOPES = (process.env.GMAIL_OAUTH_SCOPES || 'https://www.googleapis.com/auth/gmail.send')
-  .split(/\s+/).filter(Boolean);
+// const SCOPES = (process.env.GMAIL_OAUTH_SCOPES || 'https://www.googleapis.com/auth/gmail.send')
+//   .split(/\s+/).filter(Boolean);
 
-const isConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-let refreshToken = process.env.GMAIL_REFRESH_TOKEN || null;
+// const crypto = require('crypto');
+// const { ConfidentialClientApplication } = require('@azure/msal-node');
+
+// const MS_GRAPH_SCOPES = [
+//   'openid',
+//   'profile',
+//   'offline_access',
+//   'User.Read',
+//   'Mail.Read',
+//   'Mail.ReadWrite',
+//   'Mail.Send',
+// ];
+
+// const CACHE_KEY = 'msal_token_cache';
+
+// const isConfigured = () =>
+//   Boolean(
+//     process.env.MS_CLIENT_ID &&
+//       process.env.MS_CLIENT_SECRET &&
+//       process.env.MS_REDIRECT_URI
+//   );
+
+// const getEncryptionKey = () => {
+//   const encoded = process.env.EMAIL_TOKEN_ENCRYPTION_KEY || '';
+//   const key = Buffer.from(encoded, 'base64');
+//   if (
+//     key.length !== 32 ||
+//     key.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')
+//   ) {
+//     throw new Error('EMAIL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+//   }
+//   return key;
+// };
+
+// const encryptSecret = (plainText) => {
+//   const iv = crypto.randomBytes(12);
+//   const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
+//   const ciphertext = Buffer.concat([
+//     cipher.update(plainText, 'utf8'),
+//     cipher.final(),
+//   ]);
+//   return {
+//     ciphertext: ciphertext.toString('base64'),
+//     iv: iv.toString('base64'),
+//     authTag: cipher.getAuthTag().toString('base64'),
+//   };
+// };
+
+// const decryptSecret = ({ ciphertext, iv, authTag, auth_tag }) => {
+//   const tag = authTag || auth_tag;
+//   if (!tag) {
+//     throw new Error('Missing GCM authTag');
+//   }
+//   const decipher = crypto.createDecipheriv(
+//     'aes-256-gcm',
+//     getEncryptionKey(),
+//     Buffer.from(iv, 'base64')
+//   );
+//   decipher.setAuthTag(Buffer.from(tag, 'base64'));
+//   return Buffer.concat([
+//     decipher.update(Buffer.from(ciphertext, 'base64')),
+//     decipher.final(),
+//   ]).toString('utf8');
+// };
+
+// const loadSerializedCache = async () => {
+//   await integrationSecretRepository.ensureTable();
+//   const saved = await integrationSecretRepository.get(CACHE_KEY);
+//   return saved ? decryptSecret(saved) : null;
+// };
+
+// const saveSerializedCache = async (serializedCache) => {
+//   await integrationSecretRepository.ensureTable();
+//   await integrationSecretRepository.upsert(CACHE_KEY, encryptSecret(serializedCache));
+// };
+
+// const createMsalClient = (initialCacheJson = null) => {
+//   if (!isConfigured()) {
+//     throw new ApiError(503, 'Microsoft authentication is not configured');
+//   }
+
+//   const cachePlugin = {
+//     beforeCacheAccess: async (cacheContext) => {
+//       if (initialCacheJson) {
+//         cacheContext.tokenCache.deserialize(initialCacheJson);
+//       }
+//     },
+//     afterCacheAccess: async (cacheContext) => {
+//       if (cacheContext.cacheHasChanged) {
+//         await saveSerializedCache(cacheContext.tokenCache.serialize());
+//       }
+//     },
+//   };
+
+//   const tenant = process.env.MS_TENANT_ID || 'common';
+
+//   return new ConfidentialClientApplication({
+//     auth: {
+//       clientId: process.env.MS_CLIENT_ID,
+//       authority: `https://login.microsoftonline.com/${tenant}`,
+//       clientSecret: process.env.MS_CLIENT_SECRET,
+//     },
+//     cache: {
+//       cachePlugin,
+//     },
+//   });
+// };
+
+// const getAuthUrl = async (state) => {
+//   const cachedJson = await loadSerializedCache();
+//   const msalClient = createMsalClient(cachedJson);
+
+//   return msalClient.getAuthCodeUrl({
+//     scopes: MS_GRAPH_SCOPES,
+//     redirectUri: process.env.MS_REDIRECT_URI,
+//     state,
+//   });
+// };
+
+// const toBase64Url = (str) => Buffer.from(str).toString('base64url');
+
+
+const isConfigured = () => Boolean(process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET);
+let refreshToken = process.env.EMAIL_REFRESH_TOKEN || null;
 
 const getEncryptionKey = () => {
-  const encoded = process.env.GMAIL_TOKEN_ENCRYPTION_KEY || '';
+  const encoded = process.env.EMAIL_TOKEN_ENCRYPTION_KEY || '';
   const key = Buffer.from(encoded, 'base64');
   if (key.length !== 32 || key.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
-    throw new Error('GMAIL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+    throw new Error('EMAIL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
   }
   return key;
 };
 
-const encryptRefreshToken = (token) => {
+const encryptSecret= (token) => {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', getEncryptionKey(), iv);
   const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
@@ -31,7 +153,7 @@ const encryptRefreshToken = (token) => {
   };
 };
 
-const decryptRefreshToken = ({ ciphertext, iv, auth_tag }) => {
+const decryptSecret = ({ ciphertext, iv, auth_tag }) => {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
     getEncryptionKey(),
@@ -46,19 +168,19 @@ const decryptRefreshToken = ({ ciphertext, iv, auth_tag }) => {
 
 const persistRefreshToken = async (token) => {
   await integrationSecretRepository.ensureTable();
-  await integrationSecretRepository.upsert('gmail_refresh_token', encryptRefreshToken(token));
-  refreshToken = token;
+  await integrationSecretRepository.upsert('email_refresh_token',encryptSecret(serializedCache));
+const saved = await integrationSecretRepository.get('email_refresh_token');
+const serializedCache = saved ? decryptSecret(saved) : null;
 };
 
 const initialize = async () => {
   await integrationSecretRepository.ensureTable();
-  const saved = await integrationSecretRepository.get('gmail_refresh_token');
+  const saved = await integrationSecretRepository.get('email_refresh_token');
   if (saved) {
-    refreshToken = decryptRefreshToken(saved);
+    refreshToken = decryptSecret(saved);
     return;
   }
 
-  // Bootstrap from the legacy environment variable once, then use the encrypted database value.
   if (refreshToken) await persistRefreshToken(refreshToken);
 };
 
@@ -66,18 +188,27 @@ const hasRefreshToken = () => Boolean(refreshToken);
 const isConnected = () => isConfigured() && hasRefreshToken();
 
 const newAuth = () => new OAuth2Client({
-  clientId: process.env.GOOGLE_CLIENT_ID,
-  clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  redirectUri: process.env.GOOGLE_REDIRECT_URI,
+  clientId: process.env.MS_CLIENT_ID,
+  clientSecret: process.env.MS_CLIENT_SECRET,
+  redirectUri: process.env.MS_REDIRECT_URI,
 });
 
+const MS_GRAPH_SCOPES = [
+  'openid',
+  'profile',
+  'offline_access',
+  'User.Read',
+  'Mail.Read',
+  'Mail.ReadWrite',
+  'Mail.Send',
+];
+
 const getAuthUrl = () => {
-  if (!isConfigured()) throw new ApiError(503, 'Google OAuth is not configured');
+  if (!isConfigured()) throw new ApiError(503, 'Authentication is not configured');
   return newAuth().generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent', // forces refresh token
-    scope: SCOPES,
-    state: jwt.sign({ purpose: 'gmail-oauth' }, process.env.JWT_SECRET, { expiresIn: '10m' }),
+    scope: MS_GRAPH_SCOPES,
+    redirectUri: process.env.MS_REDIRECT_URI,
+    state,
   });
 };
 
